@@ -1,0 +1,63 @@
+name: Notebook CI and Publish to GitHub Pages
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  test-and-publish:
+    runs-on: ubuntu-latest
+    container: python:3.12-slim
+
+    steps:
+      - name: Install Git and Python package build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git gcc g++ gfortran \
+            python3-dev libopenblas-dev liblapack-dev
+          rm -rf /var/lib/apt/lists/*
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          pip install --no-cache-dir -r requirements.txt
+
+      - name: Verify notebooks stripped of outputs
+        run: nbstripout --verify *.ipynb
+
+      - name: Test notebooks with pytest and nbmake
+        run: pytest --nbmake .
+        env:
+          NOTEBOOK_CI_MODE: 1
+
+      - name: Convert notebooks to Markdown
+        run: |
+          for notebook in *.ipynb; do
+            jupyter nbconvert --to markdown "$notebook" --output-dir gh_pages/markdown
+          done
+
+      - name: Convert notebooks to HTML
+        run: |
+          for notebook in *.ipynb; do
+            jupyter nbconvert --to html "$notebook" --output-dir gh_pages
+          done
+
+      - name: Upload Pages artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: gh_pages
+
+      - name: Deploy to GitHub Pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/deploy-pages@v4
